@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KSRTC Ganga-Huligi Digital Ticket System</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Custom Font: Inter -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f9fc;
+        }
+        /* Style for the printable ticket area */
+        .ticket-receipt {
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+            transition: all 0.3s ease;
+        }
+        .ticket-receipt:hover {
+            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.15);
+        }
+        /* Hide everything not in the ticket for printing */
+        @media print {
+            body > *:not(.ticket-receipt) {
+                display: none;
+            }
+            .ticket-receipt {
+                margin: 0;
+                box-shadow: none;
+                /* Ensure it prints centered and fits */
+                width: 100%;
+                max-width: none;
+                min-height: 100vh;
+                padding: 0;
+                display: block;
+            }
+            .ticket-receipt-container {
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                height: 100vh;
+            }
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-4xl mx-auto">
+        <!-- Header -->
+        <header class="text-center mb-8">
+            <h1 class="text-3xl font-extrabold text-red-600 tracking-tight">
+                KSRTC Digital Ticket System
+            </h1>
+            <p class="text-lg text-gray-600 mt-1">Ganga-Huligi Route (Fixed Stops)</p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+
+            <!-- Control Panel -->
+            <div class="bg-white p-6 rounded-xl shadow-lg border border-gray-100 h-fit">
+                <h2 class="text-xl font-semibold mb-4 text-gray-800">Select Journey Stops</h2>
+                
+                <div class="space-y-4">
+                    <!-- Start Stop Selection -->
+                    <div>
+                        <label for="startStop" class="block text-sm font-medium text-gray-700 mb-1">
+                            Start Stop
+                        </label>
+                        <select id="startStop" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-red-500 focus:border-red-500 transition duration-150 ease-in-out bg-white">
+                            <!-- Options populated by JS -->
+                        </select>
+                    </div>
+
+                    <!-- End Stop Selection -->
+                    <div>
+                        <label for="endStop" class="block text-sm font-medium text-gray-700 mb-1">
+                            End Stop
+                        </label>
+                        <select id="endStop" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-red-500 focus:border-red-500 transition duration-150 ease-in-out bg-white">
+                            <!-- Options populated by JS -->
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Live Calculation Summary -->
+                <div id="summaryCard" class="mt-6 p-4 rounded-lg bg-red-500 text-white shadow-md transition duration-300 ease-in-out hidden">
+                    <div class="flex justify-between items-center mb-1">
+                        <span class="font-medium">Total Distance:</span>
+                        <span id="displayDistance" class="font-bold text-lg">0.0 km</span>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="font-medium">Calculated Fare:</span>
+                        <span id="displayFare" class="font-bold text-2xl">₹0.00</span>
+                    </div>
+                    <p class="text-xs text-red-100 mt-1 text-right">Fare Rate: ₹1.50 / km</p>
+                </div>
+
+                <!-- Action Button -->
+                <div class="mt-6">
+                    <button id="printButton" onclick="printTicket()" class="w-full py-3 px-4 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-lg transition duration-200 ease-in-out shadow-lg disabled:opacity-50" disabled>
+                        Simulate & Print Ticket
+                    </button>
+                    <p id="errorMsg" class="text-sm text-red-500 mt-2 hidden text-center">
+                        Please select valid start and end stops (Start < End).
+                    </p>
+                </div>
+            </div>
+
+            <!-- Ticket Preview Area -->
+            <div class="ticket-receipt-container flex justify-center lg:justify-end">
+                <div id="ticketPreview" class="ticket-receipt w-full max-w-sm bg-white p-6 rounded-xl border-t-8 border-red-600 shadow-xl opacity-0 transition duration-500">
+                    <p class="text-center text-gray-500 italic mt-4">Select stops to generate ticket...</p>
+                    <!-- Ticket Content generated by JS -->
+                </div>
+            </div>
+            
+        </div>
+    </div>
+
+    <script>
+        // --- DATA AND CONSTANTS ---
+        const STOPS = [
+            { name: "Gangavathi", km: 0, code: 583227 },
+            { name: "Sangapur", km: 5.4 },
+            { name: "Kormma Kamp", km: 8.2 },
+            { name: "Anegundi", km: 12 },
+            { name: "Anjanadri Hill", km: 14 },
+            { name: "Hanumana Halli", km: 15 },
+            { name: "Sanapur", km: 19 },
+            { name: "Basapur", km: 22 },
+            { name: "Agalkera", km: 31 },
+            { name: "Huligi", km: 33, code: 583233 }
+        ];
+        const FARE_RATE_PER_KM = 1.50; // ₹1.5 per kilometer
+
+        // --- DOM REFERENCES ---
+        const startStopSelect = document.getElementById('startStop');
+        const endStopSelect = document.getElementById('endStop');
+        const summaryCard = document.getElementById('summaryCard');
+        const displayDistance = document.getElementById('displayDistance');
+        const displayFare = document.getElementById('displayFare');
+        const printButton = document.getElementById('printButton');
+        const ticketPreview = document.getElementById('ticketPreview');
+        const errorMsg = document.getElementById('errorMsg');
+
+        // --- UTILITY FUNCTIONS ---
+        
+        /**
+         * Generates a unique, timestamp-based ticket ID.
+         * Format: KSRTC-YYYYMMDD-HHMMSS-RANDOM
+         */
+        function generateTicketId() {
+            const now = new Date();
+            const dateStr = now.toISOString().slice(0, 10).replace(/-/g, ''); // YYYYMMDD
+            const timeStr = now.toTimeString().slice(0, 8).replace(/:/g, ''); // HHMMSS
+            const randomStr = Math.random().toString(36).substring(2, 6).toUpperCase();
+            return `KSRTC-${dateStr}-${timeStr}-${randomStr}`;
+        }
+
+        /**
+         * Formats a number to Indian Rupee currency string.
+         * @param {number} amount - The amount to format.
+         * @returns {string} - Formatted currency string (e.g., "₹49.50").
+         */
+        function formatCurrency(amount) {
+            return new Intl.NumberFormat('en-IN', {
+                style: 'currency',
+                currency: 'INR',
+                minimumFractionDigits: 2,
+            }).format(amount);
+        }
+        
+        // --- INITIALIZATION ---
+
+        /**
+         * Populates the given select element with stop options.
+         * @param {HTMLElement} selectElement - The select element to populate.
+         */
+        function populateStops(selectElement) {
+            // Add a default placeholder option
+            const defaultOption = document.createElement('option');
+            defaultOption.value = "";
+            defaultOption.textContent = selectElement.id === 'startStop' ? "Select Starting Stop" : "Select Ending Stop";
+            defaultOption.disabled = true;
+            defaultOption.selected = true;
+            selectElement.appendChild(defaultOption);
+
+            STOPS.forEach((stop, index) => {
+                const option = document.createElement('option');
+                option.value = index; // Use index as value to easily retrieve full stop object
+                option.textContent = `${stop.name} (${stop.km} km)`;
+                selectElement.appendChild(option);
+            });
+        }
+
+        // Run initialization
+        populateStops(startStopSelect);
+        populateStops(endStopSelect);
+
+        // --- CORE LOGIC ---
+
+        /**
+         * Calculates distance and fare, and generates the ticket.
+         */
+        function calculateAndGenerateTicket() {
+            const startIndex = parseInt(startStopSelect.value);
+            const endIndex = parseInt(endStopSelect.value);
+
+            // Check for valid selections
+            if (isNaN(startIndex) || isNaN(endIndex) || startIndex === endIndex) {
+                // Hide ticket, hide summary, show error
+                ticketPreview.classList.add('opacity-0');
+                summaryCard.classList.add('hidden');
+                printButton.disabled = true;
+                errorMsg.classList.add('hidden');
+                
+                if (startIndex === endIndex && !isNaN(startIndex)) {
+                    errorMsg.textContent = "Start and End stops cannot be the same.";
+                    errorMsg.classList.remove('hidden');
+                }
+                return;
+            }
+
+            // Check if start is before end
+            const startStop = STOPS[startIndex];
+            const endStop = STOPS[endIndex];
+            
+            if (startStop.km >= endStop.km) {
+                // Hide ticket, show error
+                ticketPreview.classList.add('opacity-0');
+                summaryCard.classList.add('hidden');
+                printButton.disabled = true;
+                errorMsg.textContent = "Start stop must be before the end stop on the route.";
+                errorMsg.classList.remove('hidden');
+                return;
+            }
+
+            // Hide error message
+            errorMsg.classList.add('hidden');
+
+            // 1. Calculate Distance
+            const distance = parseFloat((endStop.km - startStop.km).toFixed(1));
+
+            // 2. Calculate Fare
+            const fare = distance * FARE_RATE_PER_KM;
+
+            // 3. Generate Ticket ID
+            const ticketId = generateTicketId();
+
+            // 4. Update Summary Card
+            displayDistance.textContent = `${distance.toFixed(1)} km`;
+            displayFare.textContent = formatCurrency(fare);
+            summaryCard.classList.remove('hidden');
+
+            // 5. Generate Ticket HTML
+            const ticketHtml = generateTicketHtml(startStop, endStop, distance, fare, ticketId);
+            
+            ticketPreview.innerHTML = ticketHtml;
+            ticketPreview.classList.remove('opacity-0');
+            printButton.disabled = false;
+        }
+
+        /**
+         * Creates the visual ticket structure.
+         */
+        function generateTicketHtml(startStop, endStop, distance, fare, ticketId) {
+            const currentDate = new Date().toLocaleDateString('en-IN', {
+                year: 'numeric', month: 'short', day: 'numeric'
+            });
+            const currentTime = new Date().toLocaleTimeString('en-IN', {
+                hour: '2-digit', minute: '2-digit'
+            });
+
+            const startPincode = startStop.code ? ` (${startStop.code})` : '';
+            const endPincode = endStop.code ? ` (${endStop.code})` : '';
+            const fareText = formatCurrency(fare);
+
+            return `
+                <div class="flex justify-center mb-4">
+                    <svg class="w-8 h-8 text-red-600" fill="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm0 18c-4.411 0-8-3.589-8-8s3.589-8 8-8 8 3.589 8 8-3.589 8-8 8zm1-13h-2v4H8l4 4 4-4h-3V7z"/>
+                    </svg>
+                </div>
+                <h3 class="text-xl font-bold text-center text-gray-900 border-b pb-2 mb-3">
+                    KSRTC E-TICKET
+                </h3>
+                
+                <!-- Ticket ID and Time -->
+                <div class="text-xs text-gray-500 mb-4 border-b pb-3">
+                    <div class="flex justify-between">
+                        <span>Ticket ID:</span>
+                        <span class="font-mono text-gray-700 font-semibold">${ticketId}</span>
+                    </div>
+                    <div class="flex justify-between mt-1">
+                        <span>Issued On:</span>
+                        <span class="text-gray-700">${currentDate}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span>Issue Time:</span>
+                        <span class="text-gray-700">${currentTime}</span>
+                    </div>
+                </div>
+
+                <!-- Route Details -->
+                <div class="space-y-3 mb-4">
+                    <div class="flex justify-between items-start">
+                        <div class="text-base font-semibold text-gray-800">
+                            Start: <span class="text-red-600">${startStop.name}${startPincode}</span>
+                        </div>
+                        <span class="text-sm font-medium text-gray-500 pt-0.5">@ ${startStop.km} km</span>
+                    </div>
+                    
+                    <div class="flex justify-between items-start">
+                        <div class="text-base font-semibold text-gray-800">
+                            End: <span class="text-red-600">${endStop.name}${endPincode}</span>
+                        </div>
+                        <span class="text-sm font-medium text-gray-500 pt-0.5">@ ${endStop.km} km</span>
+                    </div>
+                </div>
+
+                <!-- Summary Box -->
+                <div class="bg-gray-100 p-3 rounded-lg border border-gray-200 mb-4">
+                    <div class="flex justify-between font-medium text-sm text-gray-700">
+                        <span>Net Distance Traveled:</span>
+                        <span class="font-bold text-gray-900">${distance.toFixed(1)} km</span>
+                    </div>
+                    <div class="flex justify-between font-medium text-sm text-gray-700 mt-1">
+                        <span>Rate:</span>
+                        <span class="font-bold text-gray-900">${formatCurrency(FARE_RATE_PER_KM)} / km</span>
+                    </div>
+                </div>
+
+                <!-- Total Fare -->
+                <div class="border-t-2 border-dashed border-gray-300 pt-3">
+                    <div class="flex justify-between items-center">
+                        <span class="text-lg font-bold text-gray-800">TOTAL FARE:</span>
+                        <span class="text-2xl font-extrabold text-green-600">${fareText}</span>
+                    </div>
+                </div>
+                
+                <!-- Footer Info -->
+                <div class="text-center mt-5 pt-3 border-t text-xs text-gray-500">
+                    <p>Thank you for choosing KSRTC.</p>
+                    <p>Please show this ticket to the conductor.</p>
+                </div>
+            `;
+        }
+
+        // --- EVENT LISTENERS ---
+
+        // Listen for changes on both dropdowns
+        startStopSelect.addEventListener('change', calculateAndGenerateTicket);
+        endStopSelect.addEventListener('change', calculateAndGenerateTicket);
+
+        /**
+         * Initiates the print process for the ticket area.
+         */
+        function printTicket() {
+            // Check if ticket is valid before printing
+            if (printButton.disabled) {
+                console.error("Cannot print: Invalid stops selected.");
+                return;
+            }
+            window.print();
+        }
+
+        // Expose function globally for the button click
+        window.printTicket = printTicket;
+        
+    </script>
+</body>
+</html>
